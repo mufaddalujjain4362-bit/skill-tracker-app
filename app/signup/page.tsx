@@ -1,57 +1,69 @@
 "use client";
 
 import { useState } from "react";
-import {useRouter} from "next/navigation";
-import {signIn} from "next-auth/react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { signIn } from "next-auth/react";
+import AuthShell from "@/components/AuthShell";
+
+const input =
+  "w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent";
 
 export default function SignupPage() {
-    const router = useRouter();
-    const [name, setName] = useState("");
-    const [email, setEmail] = useState("");
-    const [password, setPassword] = useState("");
-    const [error, setError] = useState("");
-    const [loading, setLoading] = useState(false);
+  const router = useRouter();
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [show, setShow] = useState(false);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
-    async function handleSubmit(e: React.FormEvent) {
-        e.preventDefault();
-        setError("");
-        setLoading(true);
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    setLoading(true);
 
-        const res = await fetch("/api/register", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ name, email, password }),
-        });
-        const data = await res.json();
-
-        if (!res.ok) {
-            setError(data.error || "Signup failed");
-            setLoading(false);
-            return;
-        }
-
-        // log the user in right after signup
-        await signIn("credentials", { email, password, redirect: false });
-        router.push("/dashboard");
+    const res = await fetch("/api/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, email, password }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setError(data.error || "Signup failed");
+      setLoading(false);
+      return;
     }
 
-    return (
-        <main className="min-h-screen flex items-center justify-center bg-gray-100 p-4">
-            <form onSubmit={handleSubmit} className="w-full max-w-sm bg-white p-6 rounded-xl shadow space-y-4">
-                <h1 className="text-2xl font-bold">Create account</h1>
-                {error && <p className="text-red-600 text-sm">{error}</p>}
-                <input className="w-full border rounded p-2" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} required />
-                <input className="w-full border rounded p-2" type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-                <input className="w-full border rounded p-2" type="password" placeholder="Password (min 6 chars)" value={password} onChange={(e) => setPassword(e.target.value)} required />
-                <button disabled={loading} className="w-full bg-blue-600 text-white rounded p-2 disabled:opacity-50">
-                    {loading ? "Creating..." : "Sign up"}
-                </button>
-                <p className="text-sm text-center">
-                    Already have an account? <Link href="/login" className="text-blue-600">Log in</Link>
-                </p>
-            </form>
-        </main>
-    );
-}
+    await signIn("credentials", { email, password, redirect: false });
+    router.push("/board");
+    router.refresh();
+  }
 
+  return (
+    <AuthShell mode="signup" title="Create your account" subtitle="Start tracking your skills, tasks and proof of work.">
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {error && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</p>}
+        <div>
+          <label className="block text-sm font-medium mb-1">Full Name</label>
+          <input className={input} placeholder="Your name" value={name} onChange={(e) => setName(e.target.value)} required />
+        </div>
+        <div>
+          <label className="block text-sm font-medium mb-1">Email Address</label>
+          <input className={input} type="email" placeholder="you@college.edu" value={email} onChange={(e) => setEmail(e.target.value)} required />
+        </div>
+        <div>
+          <label className="block text-sm font-medium mb-1">Password</label>
+          <div className="relative">
+            <input className={input} type={show ? "text" : "password"} placeholder="At least 6 characters" value={password} onChange={(e) => setPassword(e.target.value)} required />
+            <button type="button" onClick={() => setShow(!show)} className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-slate-500">
+              {show ? "Hide" : "Show"}
+            </button>
+          </div>
+        </div>
+        <button disabled={loading} className="w-full bg-blue-700 hover:bg-blue-800 text-white font-medium rounded-lg py-2.5 disabled:opacity-50">
+          {loading ? "Creating..." : "Create account"}
+        </button>
+      </form>
+    </AuthShell>
+  );
+}
