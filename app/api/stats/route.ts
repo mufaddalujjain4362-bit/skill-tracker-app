@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { connectDB } from "@/lib/mongodb";
+import User from "@/models/User";
 import Skill from "@/models/Skill";
 import Task from "@/models/Task";
 import Evidence from "@/models/Evidence";
+import Activity from "@/models/Activity";
 
 function dayKey(d: Date) {
   const m = String(d.getMonth() + 1).padStart(2, "0");
@@ -19,60 +21,45 @@ export async function GET() {
   const userId = (session.user as { id?: string }).id;
 
   await connectDB();
-  const [skills, tasks, evidence] = await Promise.all([
-    Skill.find({ user: userId }).lean(),
+  const [me, skills, tasks, evidenceCount, activity, totalUsers] = await Promise.all([
+    User.findById(userId).lean() as Promise<{ xp?: number; streak?: number } | null>,
+    Skill.find({ user: userId }).sort({ level: -1 }).lean(),
     Task.find({ user: userId }).lean(),
-    Evidence.find({ user: userId }).lean(),
+    Evidence.countDocuments({ user: userId }),
+    Activity.find({ user: userId }).sort({ createdAt: -1 }).limit(6).lean(),
+    User.countDocuments(),
   ]);
 
-  const doneTasks = tasks.filter((t) => t.status === "done" && t.completedAt);
+  const xp = me?.xp ?? 0;
+  const rank = (await User.countDocuments({ xp: { $gt: xp } })) + 1;
 
-  // Last 7 days: tasks completed, XP earned, running XP total
+  // XP earned per day for the last 7 days
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  const windowStart = new Date(today);
-  windowStart.setDate(today.getDate() - 6);
-
-  let runningXp = doneTasks
-    .filter((t) => new Date(t.completedAt as Date) < windowStart)
-    .reduce((sum, t) => sum + (t.xpReward || 0), 0);
-
-  const daily = [];
+  const weekly = [];
   for (let i = 6; i >= 0; i--) {
     const d = new Date(today);
     d.setDate(today.getDate() - i);
     const key = dayKey(d);
-    const doneThatDay = doneTasks.filter(
-      (t) => dayKey(new Date(t.completedAt as Date)) === key
-    );
-    const xpThatDay = doneThatDay.reduce((s, t) => s + (t.xpReward || 0), 0);
-    runningXp += xpThatDay;
-    daily.push({
-      day: d.toLocaleDateString("en-IN", { weekday: "short" }),
-      tasks: doneThatDay.length,
-      totalXp: runningXp,
-    });
+    const dayXp = tasks
+      .filter((t) => t.status === "done" && t.completedAt && dayKey(new Date(t.completedAt)) === key)
+      .reduce((sum, t) => sum + (t.xpReward || 0), 0);
+    weekly.push({ day: d.toLocaleDateString("en-IN", { weekday: "short" }), xp: dayXp });
   }
-
-  const evidenceByType = ["certificate", "project", "course"].map((type) => ({
-    name: type,
-    value: evidence.filter((e) => e.type === type).length,
-  }));
-
-  const avgLevel = skills.length
-    ? Math.round(skills.reduce((s, k) => s + k.level, 0) / skills.length)
-    : 0;
 
   return NextResponse.json({
     summary: {
+      streak: me?.streak ?? 0,
+      xp,
+      rank,
+      totalUsers,
       skills: skills.length,
-      avgLevel,
+      evidence: evidenceCount,
       tasksDone: tasks.filter((t) => t.status === "done").length,
-      tasksTotal: tasks.length,
-      evidence: evidence.length,
+      tasksOpen: tasks.filter((t) => t.status !== "done").length,
     },
-    skillLevels: skills.map((k) => ({ name: k.name, level: k.level })),
-    daily,
-    evidenceByType,
+    skills: skills.map((s) => ({ _id: String(s._id), name: s.name, level: s.level, levelLabel: s.levelLabel })),
+    weekly,
+    activity: activity.map((a) => ({ message: a.message, createdAt: a.createdAt })),
   });
 }

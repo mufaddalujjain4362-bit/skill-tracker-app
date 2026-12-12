@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
 
 type Status = "todo" | "in-progress" | "done";
 type Task = {
@@ -8,61 +10,102 @@ type Task = {
   title: string;
   status: Status;
   xpReward: number;
+  dueDate?: string;
   skill?: { _id: string; name: string } | null;
 };
-type SkillOption = { _id: string; name: string };
+type SkillOption = { _id: string; name: string; level: number };
 
-const COLUMNS: { key: Status; label: string }[] = [
-  { key: "todo", label: "To do" },
-  { key: "in-progress", label: "In progress" },
-  { key: "done", label: "Done" },
+const COLUMNS: { key: Status; label: string; dot: string }[] = [
+  { key: "todo", label: "To Do", dot: "bg-amber-500" },
+  { key: "in-progress", label: "In Progress", dot: "bg-blue-600" },
+  { key: "done", label: "Done", dot: "bg-emerald-600" },
 ];
 
-export default function TasksBoard({
-  initialXp,
-  initialStreak,
-}: {
-  initialXp: number;
-  initialStreak: number;
-}) {
+const XP_OPTIONS = [
+  { value: 10, label: "+10 XP (Quick)" },
+  { value: 20, label: "+20 XP (Easy)" },
+  { value: 30, label: "+30 XP (Standard)" },
+  { value: 50, label: "+50 XP (Challenge)" },
+];
+
+const field =
+  "w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent";
+
+function todayLocal() {
+  const d = new Date();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
+function fmtDue(iso: string) {
+  return new Date(iso).toLocaleDateString("en-IN", { month: "short", day: "numeric" });
+}
+
+export default function TasksBoard() {
+  const router = useRouter();
   const [tasks, setTasks] = useState<Task[]>([]);
   const [skills, setSkills] = useState<SkillOption[]>([]);
-  const [xp, setXp] = useState(initialXp);
-  const [streak, setStreak] = useState(initialStreak);
+  const [query, setQuery] = useState("");
+  const [skillFilter, setSkillFilter] = useState("all");
+
+  const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [skillId, setSkillId] = useState("");
-  const [xpReward, setXpReward] = useState(10);
+  const [xpReward, setXpReward] = useState(30);
+  const [dueDate, setDueDate] = useState(todayLocal());
   const [error, setError] = useState("");
+
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [overCol, setOverCol] = useState<Status | null>(null);
 
   async function load() {
     const [t, s] = await Promise.all([fetch("/api/tasks"), fetch("/api/skills")]);
     if (t.ok) setTasks(await t.json());
-    if (s.ok) setSkills(await s.json());
+    if (s.ok) {
+      const list: SkillOption[] = await s.json();
+      setSkills(list);
+      if (list.length && !skillId) setSkillId(list[0]._id);
+    }
   }
 
   useEffect(() => {
     load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function addTask(e: React.FormEvent) {
+  const visible = useMemo(
+    () =>
+      tasks.filter(
+        (t) =>
+          t.title.toLowerCase().includes(query.toLowerCase()) &&
+          (skillFilter === "all" || t.skill?._id === skillFilter)
+      ),
+    [tasks, query, skillFilter]
+  );
+
+  async function createTask(e: React.FormEvent) {
     e.preventDefault();
     setError("");
     const res = await fetch("/api/tasks", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title, skill: skillId || undefined, xpReward }),
+      body: JSON.stringify({ title, skill: skillId, xpReward, dueDate: dueDate || undefined }),
     });
+    const data = await res.json();
     if (!res.ok) {
-      const data = await res.json();
-      setError(data.error || "Could not add task");
+      setError(data.error || "Could not create task");
       return;
     }
-    const task = await res.json();
-    setTasks((prev) => [task, ...prev]);
+    setTasks((prev) => [data, ...prev]);
     setTitle("");
+    setOpen(false);
   }
 
   async function moveTask(id: string, status: Status) {
+    const current = tasks.find((t) => t._id === id);
+    if (!current || current.status === status) return;
+
     const res = await fetch(`/api/tasks/${id}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -71,8 +114,12 @@ export default function TasksBoard({
     if (!res.ok) return;
     const data = await res.json();
     setTasks((prev) => prev.map((t) => (t._id === id ? data.task : t)));
-    setXp(data.xp);
-    setStreak(data.streak);
+    if (data.skill) {
+      setSkills((prev) =>
+        prev.map((s) => (s._id === data.skill._id ? { ...s, level: data.skill.level } : s))
+      );
+    }
+    router.refresh(); // updates the XP and streak pills in the top bar
   }
 
   async function deleteTask(id: string) {
@@ -81,108 +128,210 @@ export default function TasksBoard({
     setTasks((prev) => prev.filter((t) => t._id !== id));
   }
 
-  const level = Math.floor(xp / 100) + 1;
+  function actions(t: Task) {
+    const outline = "border border-slate-300 rounded-md px-3 py-1.5 text-sm font-medium hover:bg-slate-50";
+    const solid = "bg-blue-700 hover:bg-blue-800 text-white rounded-md px-3 py-1.5 text-sm font-medium";
+    if (t.status === "todo")
+      return (
+        <>
+          <button onClick={() => moveTask(t._id, "in-progress")} className={outline}>Start →</button>
+          <button onClick={() => moveTask(t._id, "done")} className={solid}>Done ✓</button>
+        </>
+      );
+    if (t.status === "in-progress")
+      return (
+        <>
+          <button onClick={() => moveTask(t._id, "todo")} className={outline}>← To Do</button>
+          <button onClick={() => moveTask(t._id, "done")} className={solid}>Complete ✓</button>
+        </>
+      );
+    return <button onClick={() => moveTask(t._id, "todo")} className={outline}>Reopen</button>;
+  }
 
   return (
     <section className="space-y-6">
-      {/* Stats */}
-      <div className="grid grid-cols-3 gap-3 text-center">
-        <div className="bg-white border rounded-lg p-3 shadow-sm">
-          <p className="text-2xl font-bold">{xp}</p>
-          <p className="text-xs text-gray-500">Total XP</p>
-        </div>
-        <div className="bg-white border rounded-lg p-3 shadow-sm">
-          <p className="text-2xl font-bold">Lv {level}</p>
-          <p className="text-xs text-gray-500">Level (100 XP each)</p>
-        </div>
-        <div className="bg-white border rounded-lg p-3 shadow-sm">
-          <p className="text-2xl font-bold">{streak} 🔥</p>
-          <p className="text-xs text-gray-500">Day streak</p>
-        </div>
-      </div>
-
-      {/* Add task */}
-      <form onSubmit={addTask} className="flex flex-wrap gap-2">
+      {/* Toolbar */}
+      <div className="flex flex-wrap gap-3 md:justify-end">
         <input
-          className="border rounded p-2 flex-1 min-w-40"
-          placeholder="New task (e.g. Finish React hooks tutorial)"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          required
+          className={`${field} md:w-56`}
+          placeholder="Search tasks..."
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
         />
-        <select
-          className="border rounded p-2"
-          value={skillId}
-          onChange={(e) => setSkillId(e.target.value)}
-        >
-          <option value="">No skill</option>
+        <select className={`${field} md:w-44`} value={skillFilter} onChange={(e) => setSkillFilter(e.target.value)}>
+          <option value="all">All Skills</option>
           {skills.map((s) => (
-            <option key={s._id} value={s._id}>
-              {s.name}
-            </option>
+            <option key={s._id} value={s._id}>{s.name}</option>
           ))}
         </select>
-        <input
-          type="number"
-          min={1}
-          className="border rounded p-2 w-24"
-          value={xpReward}
-          onChange={(e) => setXpReward(Number(e.target.value))}
-          title="XP reward"
-        />
-        <button className="bg-blue-600 text-white rounded px-4 py-2">Add task</button>
-      </form>
-      {error && <p className="text-red-600 text-sm">{error}</p>}
-
-      {/* Kanban columns */}
-      <div className="grid md:grid-cols-3 gap-4">
-        {COLUMNS.map((col, colIndex) => (
-          <div key={col.key} className="bg-gray-50 border rounded-lg p-3">
-            <h3 className="font-semibold mb-3">
-              {col.label}{" "}
-              <span className="text-gray-400 text-sm">
-                ({tasks.filter((t) => t.status === col.key).length})
-              </span>
-            </h3>
-            <ul className="space-y-2">
-              {tasks
-                .filter((t) => t.status === col.key)
-                .map((t) => (
-                  <li key={t._id} className="bg-white border rounded p-3 shadow-sm">
-                    <p className="font-medium text-sm">{t.title}</p>
-                    <p className="text-xs text-gray-500 mt-1">
-                      {t.skill?.name ? `${t.skill.name} · ` : ""}+{t.xpReward} XP
-                    </p>
-                    <div className="flex gap-2 mt-2 text-xs">
-                      {colIndex > 0 && (
-                        <button
-                          onClick={() => moveTask(t._id, COLUMNS[colIndex - 1].key)}
-                          className="border rounded px-2 py-1"
-                        >
-                          ← Back
-                        </button>
-                      )}
-                      {colIndex < COLUMNS.length - 1 && (
-                        <button
-                          onClick={() => moveTask(t._id, COLUMNS[colIndex + 1].key)}
-                          className="bg-blue-600 text-white rounded px-2 py-1"
-                        >
-                          Next →
-                        </button>
-                      )}
-                      <button
-                        onClick={() => deleteTask(t._id)}
-                        className="text-red-600 ml-auto"
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  </li>
-                ))}
-            </ul>
-          </div>
-        ))}
+        <button
+          onClick={() => setOpen(true)}
+          className="bg-blue-700 hover:bg-blue-800 text-white font-medium rounded-lg px-4 py-2.5 text-sm"
+        >
+          + New Task
+        </button>
       </div>
+
+      {/* Columns */}
+      <div className="grid md:grid-cols-3 gap-5">
+        {COLUMNS.map((col) => {
+          const items = visible.filter((t) => t.status === col.key);
+          return (
+            <div
+              key={col.key}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setOverCol(col.key);
+              }}
+              onDragLeave={() => setOverCol(null)}
+              onDrop={() => {
+                if (dragId) moveTask(dragId, col.key);
+                setDragId(null);
+                setOverCol(null);
+              }}
+              className={`rounded-xl border p-4 min-h-64 transition-colors ${
+                overCol === col.key ? "bg-blue-50 border-blue-300" : "bg-slate-100/70 border-slate-200"
+              }`}
+            >
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="flex items-center gap-2 font-semibold">
+                  <span className={`w-2.5 h-2.5 rounded-full ${col.dot}`} />
+                  {col.label}
+                </h3>
+                <span className="text-xs bg-white border border-slate-200 rounded-full px-2.5 py-0.5 text-slate-600">
+                  {items.length}
+                </span>
+              </div>
+
+              <ul className="space-y-3">
+                {items.map((t) => {
+                  const overdue = t.dueDate && t.status !== "done" && new Date(t.dueDate) < new Date(todayLocal());
+                  return (
+                    <li
+                      key={t._id}
+                      draggable
+                      onDragStart={() => setDragId(t._id)}
+                      onDragEnd={() => {
+                        setDragId(null);
+                        setOverCol(null);
+                      }}
+                      className={`bg-white border border-slate-200 rounded-xl p-4 shadow-sm cursor-grab active:cursor-grabbing ${
+                        dragId === t._id ? "opacity-40" : ""
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <p className="font-medium text-sm leading-snug">{t.title}</p>
+                        <span className="shrink-0 text-xs font-semibold text-blue-700 bg-blue-50 rounded-md px-2 py-1">
+                          +{t.xpReward} XP
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between mt-3 text-xs">
+                        <span className="bg-slate-100 border border-slate-200 rounded-md px-2 py-1 font-medium text-slate-700">
+                          {t.skill?.name ?? "No skill"}
+                        </span>
+                        <span className={overdue ? "text-red-600 font-medium" : "text-slate-500"}>
+                          {t.status === "done" ? "Completed" : t.dueDate ? `Due ${fmtDue(t.dueDate)}` : ""}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2 mt-3 pt-3 border-t border-slate-100">
+                        {actions(t)}
+                        <button onClick={() => deleteTask(t._id)} className="ml-auto text-sm text-red-600 font-medium">
+                          Delete
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+
+              {items.length === 0 && (
+                <p className="text-sm text-slate-400 text-center mt-8">Drop tasks here</p>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* New task modal */}
+      {open && (
+        <div
+          className="fixed inset-0 z-30 bg-slate-900/50 grid place-items-center p-4"
+          onClick={() => setOpen(false)}
+        >
+          <form
+            onSubmit={createTask}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-xl font-bold">Add New Task</h2>
+              <button type="button" onClick={() => setOpen(false)} className="text-slate-400 hover:text-slate-700 text-xl">
+                ✕
+              </button>
+            </div>
+
+            {error && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</p>}
+
+            <div>
+              <label className="block text-sm font-medium mb-1">Task Title</label>
+              <input
+                className={field}
+                placeholder="e.g., Implement JWT session middleware"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                required
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium mb-1">Linked Skill (Required)</label>
+              {skills.length === 0 ? (
+                <p className="text-sm text-slate-500">
+                  You have no skills yet.{" "}
+                  <Link href="/skills" className="text-blue-700 underline">Add a skill first</Link>.
+                </p>
+              ) : (
+                <select className={field} value={skillId} onChange={(e) => setSkillId(e.target.value)} required>
+                  {skills.map((s) => (
+                    <option key={s._id} value={s._id}>
+                      {s.name} ({s.level}%)
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-sm font-medium mb-1">XP Reward</label>
+                <select className={field} value={xpReward} onChange={(e) => setXpReward(Number(e.target.value))}>
+                  {XP_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">Due Date</label>
+                <input type="date" className={field} value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setOpen(false)} className="border border-slate-300 rounded-lg px-4 py-2 text-sm font-medium hover:bg-slate-50">
+                Cancel
+              </button>
+              <button
+                disabled={skills.length === 0}
+                className="bg-blue-700 hover:bg-blue-800 text-white rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-50"
+              >
+                Create Task
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </section>
   );
 }

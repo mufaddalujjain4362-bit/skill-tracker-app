@@ -3,7 +3,8 @@ import { auth } from "@/auth";
 import { connectDB } from "@/lib/mongodb";
 import Skill from "@/models/Skill";
 
-// GET /api/skills: all skills of the logged-in user
+const LABELS = ["Beginner", "Intermediate", "Advanced"];
+
 export async function GET() {
   const session = await auth();
   if (!session?.user) {
@@ -16,7 +17,6 @@ export async function GET() {
   return NextResponse.json(skills);
 }
 
-// POST /api/skills: create a skill
 export async function POST(request: Request) {
   const session = await auth();
   if (!session?.user) {
@@ -24,18 +24,26 @@ export async function POST(request: Request) {
   }
   const userId = (session.user as { id?: string }).id;
 
-  const { name, category, level, targetLevel } = await request.json();
+  const { name, levelLabel, level } = await request.json();
   if (!name || !name.trim()) {
     return NextResponse.json({ error: "Skill name is required" }, { status: 400 });
   }
 
   await connectDB();
+
+  const duplicate = await Skill.exists({
+    user: userId,
+    name: { $regex: `^${name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, $options: "i" },
+  });
+  if (duplicate) {
+    return NextResponse.json({ error: "You already track this skill" }, { status: 409 });
+  }
+
   const skill = await Skill.create({
     user: userId,
     name: name.trim(),
-    category: category || "General",
-    level: Number(level) || 0,
-    targetLevel: Number(targetLevel) || 100,
+    levelLabel: LABELS.includes(levelLabel) ? levelLabel : "Beginner",
+    level: Math.min(100, Math.max(0, Number(level) || 0)),
   });
   return NextResponse.json(skill, { status: 201 });
 }

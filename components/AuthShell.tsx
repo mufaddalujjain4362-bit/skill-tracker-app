@@ -51,10 +51,6 @@ export default function AuthShell({
               </li>
             ))}
           </ul>
-
-          <p className="mt-auto pt-8 text-xs text-slate-400 border-t border-slate-700">
-            B.Tech. CSE Minor Project (CS-508) · Sushila Devi Bansal College of Technology, Indore
-          </p>
         </aside>
 
         <section className="p-8">

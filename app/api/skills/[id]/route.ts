@@ -2,10 +2,12 @@ import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { connectDB } from "@/lib/mongodb";
 import Skill from "@/models/Skill";
+import Task from "@/models/Task";
+import Evidence from "@/models/Evidence";
 
 type Ctx = { params: Promise<{ id: string }> };
+const LABELS = ["Beginner", "Intermediate", "Advanced"];
 
-// PUT /api/skills/:id: update level, name, category
 export async function PUT(request: Request, { params }: Ctx) {
   const session = await auth();
   if (!session?.user) {
@@ -16,13 +18,11 @@ export async function PUT(request: Request, { params }: Ctx) {
   const body = await request.json();
 
   const update: Record<string, unknown> = {};
-  if (body.name !== undefined) update.name = String(body.name).trim();
-  if (body.category !== undefined) update.category = body.category;
+  if (body.name !== undefined && String(body.name).trim()) update.name = String(body.name).trim();
+  if (body.levelLabel !== undefined && LABELS.includes(body.levelLabel)) update.levelLabel = body.levelLabel;
   if (body.level !== undefined) update.level = Math.min(100, Math.max(0, Number(body.level)));
-  if (body.targetLevel !== undefined) update.targetLevel = Math.min(100, Math.max(0, Number(body.targetLevel)));
 
   await connectDB();
-  // the filter includes user, so you can only edit your own skills
   const skill = await Skill.findOneAndUpdate({ _id: id, user: userId }, update, { new: true });
   if (!skill) {
     return NextResponse.json({ error: "Skill not found" }, { status: 404 });
@@ -30,7 +30,6 @@ export async function PUT(request: Request, { params }: Ctx) {
   return NextResponse.json(skill);
 }
 
-// DELETE /api/skills/:id
 export async function DELETE(_request: Request, { params }: Ctx) {
   const session = await auth();
   if (!session?.user) {
@@ -44,5 +43,10 @@ export async function DELETE(_request: Request, { params }: Ctx) {
   if (!skill) {
     return NextResponse.json({ error: "Skill not found" }, { status: 404 });
   }
+
+  await Promise.all([
+    Task.deleteMany({ skill: id, user: userId }),
+    Evidence.deleteMany({ skill: id, user: userId }),
+  ]);
   return NextResponse.json({ message: "Skill deleted" });
 }

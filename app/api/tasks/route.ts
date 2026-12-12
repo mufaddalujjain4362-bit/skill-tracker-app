@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
+import mongoose from "mongoose";
 import { auth } from "@/auth";
 import { connectDB } from "@/lib/mongodb";
 import Task from "@/models/Task";
-import "@/models/Skill"; // registers the Skill model so populate() works
+import Skill from "@/models/Skill";
 
 export async function GET() {
   const session = await auth();
@@ -29,13 +30,21 @@ export async function POST(request: Request) {
   if (!title || !title.trim()) {
     return NextResponse.json({ error: "Task title is required" }, { status: 400 });
   }
+  if (!skill || !mongoose.isValidObjectId(skill)) {
+    return NextResponse.json({ error: "Please choose a linked skill" }, { status: 400 });
+  }
 
   await connectDB();
+  const ownsSkill = await Skill.exists({ _id: skill, user: userId });
+  if (!ownsSkill) {
+    return NextResponse.json({ error: "Skill not found" }, { status: 404 });
+  }
+
   const task = await Task.create({
     user: userId,
     title: title.trim(),
-    skill: skill || undefined,
-    xpReward: Number(xpReward) || 10,
+    skill,
+    xpReward: Number(xpReward) || 30,
     dueDate: dueDate || undefined,
   });
   const populated = await task.populate("skill", "name");
