@@ -48,6 +48,7 @@ export async function GET() {
   }
 
   return NextResponse.json({
+    userId,
     summary: {
       streak: me?.streak ?? 0,
       xp,

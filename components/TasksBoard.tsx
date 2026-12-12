@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import Celebration from "@/components/Celebration";
+
 
 type Status = "todo" | "in-progress" | "done";
 type Task = {
@@ -59,6 +61,14 @@ export default function TasksBoard() {
   const [dragId, setDragId] = useState<string | null>(null);
   const [overCol, setOverCol] = useState<Status | null>(null);
 
+  const [party, setParty] = useState<{
+    id: number;
+    xp: number;
+    skill: string;
+    gain: number;
+    streak: number;
+  } | null>(null);
+
   async function load() {
     const [t, s] = await Promise.all([fetch("/api/tasks"), fetch("/api/skills")]);
     if (t.ok) setTasks(await t.json());
@@ -98,13 +108,17 @@ export default function TasksBoard() {
       return;
     }
     setTasks((prev) => [data, ...prev]);
+    window.dispatchEvent(new Event("st:changed"));
     setTitle("");
     setOpen(false);
   }
 
-  async function moveTask(id: string, status: Status) {
+    async function moveTask(id: string, status: Status) {
     const current = tasks.find((t) => t._id === id);
     if (!current || current.status === status) return;
+
+    const prevStatus = current.status;
+    const prevLevel = skills.find((s) => s._id === current.skill?._id)?.level ?? 0;
 
     const res = await fetch(`/api/tasks/${id}`, {
       method: "PUT",
@@ -113,12 +127,27 @@ export default function TasksBoard() {
     });
     if (!res.ok) return;
     const data = await res.json();
+
     setTasks((prev) => prev.map((t) => (t._id === id ? data.task : t)));
     if (data.skill) {
       setSkills((prev) =>
         prev.map((s) => (s._id === data.skill._id ? { ...s, level: data.skill.level } : s))
       );
     }
+
+    // Celebrate only when a task is newly completed
+    if (prevStatus !== "done" && status === "done") {
+      setParty({
+        id: Date.now(),
+        xp: current.xpReward,
+        skill: current.skill?.name ?? "",
+        gain: data.skill ? Math.max(0, data.skill.level - prevLevel) : 0,
+        streak: data.streak ?? 0,
+      });
+    }
+
+    window.dispatchEvent(new Event("st:changed"));
+
     router.refresh(); // updates the XP and streak pills in the top bar
   }
 
@@ -126,6 +155,7 @@ export default function TasksBoard() {
     if (!confirm("Delete this task?")) return;
     await fetch(`/api/tasks/${id}`, { method: "DELETE" });
     setTasks((prev) => prev.filter((t) => t._id !== id));
+    window.dispatchEvent(new Event("st:changed"));
   }
 
   function actions(t: Task) {
@@ -331,6 +361,16 @@ export default function TasksBoard() {
             </div>
           </form>
         </div>
+      )}
+      {party && (
+        <Celebration
+          key={party.id}
+          xp={party.xp}
+          skill={party.skill}
+          gain={party.gain}
+          streak={party.streak}
+          onDone={() => setParty(null)}
+        />
       )}
     </section>
   );

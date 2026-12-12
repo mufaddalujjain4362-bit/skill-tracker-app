@@ -3,3 +3,42 @@
 body {
   @apply bg-slate-50 text-slate-900 antialiased;
 }
+
+html {
+  scroll-behavior: smooth;
+}
+
+@keyframes confetti-fall {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(var(--drift), 105vh, 0) rotate(720deg);
+    opacity: 0;
+  }
+}
+
+@keyframes toast-pop {
+  0% { transform: translate(-50%, 24px) scale(0.9); opacity: 0; }
+  12% { transform: translate(-50%, 0) scale(1.03); opacity: 1; }
+  20% { transform: translate(-50%, 0) scale(1); }
+  85% { transform: translate(-50%, 0) scale(1); opacity: 1; }
+  100% { transform: translate(-50%, -12px) scale(0.98); opacity: 0; }
+}
+
+.confetti-piece {
+  position: fixed;
+  top: 0;
+  animation: confetti-fall var(--dur) cubic-bezier(0.3, 0.1, 0.6, 1) var(--delay) forwards;
+}
+
+.celebrate-toast {
+  animation: toast-pop 3.2s ease forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .confetti-piece {
+    display: none;
+  }
+}

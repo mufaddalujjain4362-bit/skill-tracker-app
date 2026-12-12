@@ -1,4 +1,5 @@
 import TasksBoard from "@/components/TasksBoard";
+import GettingStarted from "@/components/GettingStarted";
 
 export default function BoardPage() {
   return (
@@ -9,6 +10,7 @@ export default function BoardPage() {
           Drag cards across columns or use quick actions. Completing a task automatically updates its linked skill and XP.
         </p>
       </div>
+      <GettingStarted />
       <TasksBoard />
     </div>
   );

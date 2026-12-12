@@ -1,5 +1,6 @@
 import Link from "next/link";
 import DashboardView from "@/components/DashboardView";
+import PortfolioShare from "@/components/PortfolioShare";
 import DeleteAccountButton from "@/components/DeleteAccountButton";
 
 export default function DashboardPage() {
@@ -21,6 +22,7 @@ export default function DashboardPage() {
       </div>
 
       <DashboardView />
+      <PortfolioShare />
 
       <div className="border-t border-slate-200 pt-6">
         <DeleteAccountButton />
